@@ -1,0 +1,35 @@
+# Android
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.clibuilds
+
+# Module build dirs
+app/build/
+core/build/
+data/build/
+domain/build/
+tool/build/
+presentation/build/
+
+# Keystore / secrets
+*.jks
+*.keystore
+keystore.properties
+local.properties
+
+# Gradle wrapper jar (keep .properties)
+gradle/wrapper/gradle-wrapper.jar
+
+# Editor
+*.swp
+*.swo
+.vscode/
+
+# OS
+Thumbs.db
