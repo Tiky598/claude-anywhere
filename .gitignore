@@ -23,8 +23,8 @@ presentation/build/
 keystore.properties
 local.properties
 
-# Gradle wrapper jar (keep .properties)
-gradle/wrapper/gradle-wrapper.jar
+# Gradle wrapper
+!gradle/wrapper/gradle-wrapper.jar
 
 # Editor
 *.swp
@@ -33,3 +33,12 @@ gradle/wrapper/gradle-wrapper.jar
 
 # OS
 Thumbs.db
+
+# Local debugging artifacts
+/.kotlin/
+/.gradle-user/
+/.codex-tmp/
+/\.android-home/
+/artifacts/
+/java_pid*.hprof
+/hs_err_pid*.log

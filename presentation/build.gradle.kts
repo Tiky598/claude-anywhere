@@ -32,6 +32,7 @@ android {
 dependencies {
     implementation(project(":core"))
     implementation(project(":domain"))
+    implementation(project(":data"))
     implementation(project(":tool"))
 
     implementation(libs.androidx.core.ktx)

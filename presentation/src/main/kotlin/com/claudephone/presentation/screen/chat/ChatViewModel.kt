@@ -37,8 +37,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import timber.log.Timber
 import java.util.UUID
@@ -300,8 +303,8 @@ class ChatViewModel @Inject constructor(
                     is StreamEvent.ContentBlockStart -> {
                         if (event.type == "tool_use" && event.toolId != null && event.toolName != null) {
                             val uiToolCall = UiToolCall(
-                                id = event.toolId,
-                                toolName = event.toolName,
+                                id = event.toolId!!,
+                                toolName = event.toolName!!,
                                 inputJson = "",
                                 status = UiToolCallStatus.PENDING
                             )
@@ -659,16 +662,24 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun Map<String, Any>.toJsonElementMap(): Map<String, JsonElement> {
-        val json = Json { ignoreUnknownKeys = true }
-        return this.mapValues { (_, v) ->
-            json.parseToJsonElement(
-                when (v) {
-                    is String -> "\"$v\""
-                    is Number -> v.toString()
-                    is Boolean -> v.toString()
-                    else -> v.toString()
+        return this.mapValues { (_, v) -> anyToJsonElement(v) }
+    }
+
+    private fun anyToJsonElement(value: Any?): JsonElement {
+        return when (value) {
+            null -> JsonNull
+            is JsonElement -> value
+            is String -> JsonPrimitive(value)
+            is Number -> JsonPrimitive(value)
+            is Boolean -> JsonPrimitive(value)
+            is Map<*, *> -> JsonObject(
+                value.entries.associate { (k, v) ->
+                    k.toString() to anyToJsonElement(v)
                 }
             )
+            is Iterable<*> -> JsonArray(value.map { anyToJsonElement(it) })
+            is Array<*> -> JsonArray(value.map { anyToJsonElement(it) })
+            else -> JsonPrimitive(value.toString())
         }
     }
 

@@ -90,6 +90,9 @@ fun SettingsScreen(
                 onValueChange = { baseUrl = it },
                 label = { Text("API Base URL") },
                 placeholder = { Text("https://api.anthropic.com") },
+                supportingText = {
+                    Text("This app currently expects an Anthropic-compatible endpoint with /v1/messages streaming.")
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

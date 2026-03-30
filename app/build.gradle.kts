@@ -41,6 +41,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -51,6 +52,7 @@ dependencies {
     implementation(project(":tool"))
     implementation(project(":presentation"))
 
+    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -58,6 +60,13 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.material3)
+
+    // OkHttp (needed by NetworkModule in this module)
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.logging)
+
+    // Room (needed by DatabaseModule in this module)
+    implementation(libs.androidx.room.runtime)
 
     // Hilt
     implementation(libs.hilt.android)
