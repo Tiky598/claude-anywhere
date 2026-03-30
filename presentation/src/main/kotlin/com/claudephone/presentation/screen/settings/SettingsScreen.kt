@@ -49,6 +49,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val apiConfig by viewModel.apiConfig.collectAsState()
+    val researchStatus by viewModel.researchStatus.collectAsState()
     var apiKey by remember(apiConfig.apiKey) { mutableStateOf(apiConfig.apiKey) }
     var baseUrl by remember(apiConfig.baseUrl) { mutableStateOf(apiConfig.baseUrl) }
     var model by remember(apiConfig.model) { mutableStateOf(apiConfig.model) }
@@ -159,6 +160,19 @@ fun SettingsScreen(
                 label = { Text("Max Output Tokens") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(20.dp))
+
+            Text("Research Tools", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = researchStatus.label,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Research tools status") },
+                supportingText = { Text(researchStatus.detail) },
                 modifier = Modifier.fillMaxWidth()
             )
 

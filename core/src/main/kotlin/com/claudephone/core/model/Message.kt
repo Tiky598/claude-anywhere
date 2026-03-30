@@ -7,7 +7,7 @@ enum class MessageRole {
 }
 
 enum class StopReason {
-    END_TURN, TOOL_USE, MAX_TOKENS, STOP_SEQUENCE
+    END_TURN, TOOL_USE, MAX_TOKENS, STOP_SEQUENCE, PAUSE_TURN
 }
 
 @Serializable
@@ -34,4 +34,40 @@ data class Message(
 ) {
     val textContent: String
         get() = content.filterIsInstance<ContentBlock.Text>().joinToString("") { it.text }
+
+    val sourceReferences: List<SourceReference>
+        get() = buildList {
+            content.filterIsInstance<ContentBlock.Text>().forEach { block ->
+                block.citations
+                    .mapNotNull { citation ->
+                        val url = citation.url ?: return@mapNotNull null
+                        val title = citation.title
+                            ?: citation.documentTitle
+                            ?: url
+                        SourceReference(title = title, url = url, label = "Citation")
+                    }
+                    .forEach(::add)
+            }
+            content.filterIsInstance<ContentBlock.WebSearchToolResult>().forEach { block ->
+                block.results.forEach { result ->
+                    add(
+                        SourceReference(
+                            title = result.title,
+                            url = result.url,
+                            label = "Search"
+                        )
+                    )
+                }
+            }
+            content.filterIsInstance<ContentBlock.WebFetchToolResult>().forEach { block ->
+                val fetchResult = block.result ?: return@forEach
+                add(
+                    SourceReference(
+                        title = fetchResult.content.title ?: fetchResult.url,
+                        url = fetchResult.url,
+                        label = "Fetch"
+                    )
+                )
+            }
+        }.distinctBy { "${it.label}:${it.url}" }
 }

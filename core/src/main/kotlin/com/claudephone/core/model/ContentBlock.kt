@@ -10,7 +10,8 @@ sealed interface ContentBlock {
     @Serializable
     @SerialName("text")
     data class Text(
-        val text: String
+        val text: String,
+        val citations: List<Citation> = emptyList()
     ) : ContentBlock
 
     @Serializable
@@ -27,6 +28,30 @@ sealed interface ContentBlock {
         @SerialName("tool_use_id") val toolUseId: String,
         val content: String,
         @SerialName("is_error") val isError: Boolean = false
+    ) : ContentBlock
+
+    @Serializable
+    @SerialName("server_tool_use")
+    data class ServerToolUse(
+        val id: String,
+        val name: String,
+        val input: Map<String, kotlinx.serialization.json.JsonElement>
+    ) : ContentBlock
+
+    @Serializable
+    @SerialName("web_search_tool_result")
+    data class WebSearchToolResult(
+        @SerialName("tool_use_id") val toolUseId: String,
+        val results: List<WebSearchResultItem> = emptyList(),
+        @SerialName("error_code") val errorCode: String? = null
+    ) : ContentBlock
+
+    @Serializable
+    @SerialName("web_fetch_tool_result")
+    data class WebFetchToolResult(
+        @SerialName("tool_use_id") val toolUseId: String,
+        val result: WebFetchResultContent? = null,
+        @SerialName("error_code") val errorCode: String? = null
     ) : ContentBlock
 
     @Serializable

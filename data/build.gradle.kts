@@ -54,4 +54,6 @@ dependencies {
 
     // Timber
     implementation(libs.timber)
+
+    testImplementation(kotlin("test"))
 }

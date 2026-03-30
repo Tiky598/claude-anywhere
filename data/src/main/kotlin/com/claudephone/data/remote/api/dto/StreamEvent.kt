@@ -1,6 +1,8 @@
 package com.claudephone.data.remote.api.dto
 
-import kotlinx.serialization.json.JsonElement
+import com.claudephone.core.model.Citation
+import com.claudephone.core.model.ToolResultDocument
+import com.claudephone.core.model.WebSearchResultItem
 
 sealed interface StreamEvent {
     data class MessageStart(
@@ -11,7 +13,7 @@ sealed interface StreamEvent {
 
     data class ContentBlockStart(
         val index: Int,
-        val type: String,   // "text" or "tool_use"
+        val type: String,
         val toolId: String? = null,
         val toolName: String? = null
     ) : StreamEvent
@@ -19,6 +21,11 @@ sealed interface StreamEvent {
     data class TextDelta(
         val index: Int,
         val text: String
+    ) : StreamEvent
+
+    data class TextCitationsReady(
+        val index: Int,
+        val citations: List<Citation>
     ) : StreamEvent
 
     data class InputJsonDelta(
@@ -44,11 +51,27 @@ sealed interface StreamEvent {
         val message: String
     ) : StreamEvent
 
-    /** Synthetic event emitted after ContentBlockStop when a tool_use block is complete */
     data class ToolInputReady(
         val index: Int,
         val toolId: String,
         val toolName: String,
-        val inputJson: String  // Complete JSON string of the tool input
+        val inputJson: String,
+        val isServerTool: Boolean = false
+    ) : StreamEvent
+
+    data class WebSearchResultReady(
+        val index: Int,
+        val toolUseId: String,
+        val results: List<WebSearchResultItem>,
+        val errorCode: String? = null
+    ) : StreamEvent
+
+    data class WebFetchResultReady(
+        val index: Int,
+        val toolUseId: String,
+        val url: String? = null,
+        val content: ToolResultDocument? = null,
+        val retrievedAt: String? = null,
+        val errorCode: String? = null
     ) : StreamEvent
 }

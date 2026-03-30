@@ -70,6 +70,18 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Named("localResearch")
+    fun provideLocalResearchHttpClient(
+        loggingInterceptor: HttpLoggingInterceptor
+    ): OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(loggingInterceptor)
+        .connectTimeout(ApiConstants.HTTP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(ApiConstants.HTTP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .writeTimeout(ApiConstants.HTTP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .build()
+
+    @Provides
+    @Singleton
     fun provideClaudeApiService(
         @Named("regular") httpClient: OkHttpClient,
         @Named("sse") sseClient: OkHttpClient,

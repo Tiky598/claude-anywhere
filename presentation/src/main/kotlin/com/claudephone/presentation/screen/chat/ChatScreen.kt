@@ -186,7 +186,7 @@ fun ChatScreen(
                         if (uiState.workingDirUri == null) {
                             Spacer(Modifier.height(16.dp))
                             Text(
-                                text = "Tap 📁 to select a working directory",
+                                text = "Tap the folder button to select a project subfolder",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
                             )

@@ -28,11 +28,6 @@ class ClaudeApiService(
     private val sseClient: OkHttpClient,
     private val baseUrlProvider: () -> String
 ) {
-    private data class CompatibilityResponse(
-        val response: MessagesResponse,
-        val usedToollessRequest: Boolean
-    )
-
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -43,16 +38,9 @@ class ClaudeApiService(
     @Volatile
     private var preferNonStreamingBaseUrl: String? = null
 
-    @Volatile
-    private var disableToolsBaseUrl: String? = null
-
-    /**
-     * Streams a messages response as a Flow of SSE events.
-     * Falls back to non-streaming when a proxy rejects SSE or tool-heavy requests.
-     */
     fun streamMessage(request: MessagesRequest): Flow<StreamEvent> = callbackFlow {
         val baseUrl = normalizedBaseUrl()
-        val streamRequest = prepareRequest(baseUrl, request).copy(stream = true)
+        val streamRequest = request.copy(stream = true)
 
         if (preferNonStreamingBaseUrl == baseUrl) {
             launchNonStreamingFallback(
@@ -71,6 +59,7 @@ class ClaudeApiService(
         val httpRequest = Request.Builder()
             .url(resolveMessagesUrl(baseUrl))
             .post(body)
+            .applyRequestHeaders(streamRequest)
             .build()
 
         Timber.tag("ClaudeApi").d("Starting SSE request to %s", httpRequest.url)
@@ -90,18 +79,24 @@ class ClaudeApiService(
                 trySend(event)
 
                 if (event is StreamEvent.ContentBlockStop) {
-                    val toolInput = parser.getAccumulatedToolInput(event.index)
-                    val toolMeta = parser.getToolMetadata(event.index)
-                    if (toolInput != null && toolMeta != null) {
-                        trySend(
-                            StreamEvent.ToolInputReady(
-                                index = event.index,
-                                toolId = toolMeta.first,
-                                toolName = toolMeta.second,
-                                inputJson = toolInput
+                    parser.getAccumulatedToolInput(event.index)?.let { toolInput ->
+                        parser.getToolMetadata(event.index)?.let { meta ->
+                            trySend(
+                                StreamEvent.ToolInputReady(
+                                    index = event.index,
+                                    toolId = meta.first,
+                                    toolName = meta.second,
+                                    inputJson = toolInput,
+                                    isServerTool = meta.third
+                                )
                             )
-                        )
+                        }
                     }
+                    parser.getTextCitations(event.index)?.takeIf { it.isNotEmpty() }?.let {
+                        trySend(StreamEvent.TextCitationsReady(event.index, it))
+                    }
+                    parser.getWebSearchResult(event.index)?.let { trySend(it) }
+                    parser.getWebFetchResult(event.index)?.let { trySend(it) }
                 }
 
                 if (event is StreamEvent.MessageStop) {
@@ -112,7 +107,7 @@ class ClaudeApiService(
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                 val responseBody = response?.let {
                     try {
-                        it.body?.string()?.trim().orEmpty().take(300)
+                        it.body?.string()?.trim().orEmpty().take(500)
                     } catch (_: Exception) {
                         ""
                     }
@@ -160,14 +155,12 @@ class ClaudeApiService(
         }
     }
 
-    /**
-     * Non-streaming message call for simple use cases or retries.
-     */
     suspend fun sendMessage(request: MessagesRequest): Result<MessagesResponse> {
         val baseUrl = normalizedBaseUrl()
-        val preparedRequest = prepareRequest(baseUrl, request).copy(stream = false)
-        return sendMessageInternal(baseUrl, preparedRequest)
+        return sendMessageInternal(baseUrl, request.copy(stream = false))
     }
+
+    fun currentBaseUrl(): String = normalizedBaseUrl()
 
     private fun normalizedBaseUrl(): String = baseUrlProvider().trim().trimEnd('/')
 
@@ -175,14 +168,6 @@ class ClaudeApiService(
         baseUrl.endsWith("/v1/messages") -> baseUrl
         baseUrl.endsWith("/v1") -> "$baseUrl/messages"
         else -> "$baseUrl${ApiConstants.MESSAGES_ENDPOINT}"
-    }
-
-    private fun prepareRequest(baseUrl: String, request: MessagesRequest): MessagesRequest {
-        return if (disableToolsBaseUrl == baseUrl && !request.tools.isNullOrEmpty()) {
-            request.copy(tools = null)
-        } else {
-            request
-        }
     }
 
     private fun shouldFallbackToNonStreaming(
@@ -195,17 +180,6 @@ class ClaudeApiService(
 
         val body = responseBody.orEmpty().lowercase()
         return listOf("stream", "sse", "event-stream", "proxy", "gateway").any { it in body }
-    }
-
-    private fun shouldRetryWithoutTools(request: MessagesRequest, error: Throwable?): Boolean {
-        if (request.tools.isNullOrEmpty()) return false
-        val message = error?.message?.lowercase().orEmpty()
-        return message.contains("http 400") ||
-            message.contains("http 422") ||
-            message.contains("tool") ||
-            message.contains("invalid_request") ||
-            message.contains("parameter") ||
-            message.contains("claude code")
     }
 
     private fun launchNonStreamingFallback(
@@ -221,64 +195,24 @@ class ClaudeApiService(
                 reason
             )
 
-            val fallback = sendCompatibleNonStreaming(baseUrl, request)
+            val fallback = sendMessageInternal(baseUrl, request.copy(stream = false))
             if (fallback.isSuccess) {
-                val compatibilityResponse = fallback.getOrThrow()
                 preferNonStreamingBaseUrl = baseUrl
-                if (compatibilityResponse.usedToollessRequest) {
-                    disableToolsBaseUrl = baseUrl
-                }
-                scope.emitSyntheticResponse(compatibilityResponse.response)
+                scope.emitSyntheticResponse(fallback.getOrThrow())
                 scope.close()
             } else {
                 val error = fallback.exceptionOrNull()
+                val detail = error?.message?.takeIf { it.isNotBlank() }
+                    ?: error?.cause?.message?.takeIf { it.isNotBlank() }
+                    ?: error?.javaClass?.simpleName
+                    ?: "unknown fallback failure"
                 scope.close(
                     IOException(
-                        "Streaming failed and fallback also failed: ${error?.message}",
+                        "Streaming failed and fallback also failed: $detail",
                         error
                     )
                 )
             }
-        }
-    }
-
-    private suspend fun sendCompatibleNonStreaming(
-        baseUrl: String,
-        request: MessagesRequest
-    ): Result<CompatibilityResponse> {
-        val firstAttempt = sendMessageInternal(baseUrl, request.copy(stream = false))
-        if (firstAttempt.isSuccess) {
-            return Result.success(
-                CompatibilityResponse(
-                    response = firstAttempt.getOrThrow(),
-                    usedToollessRequest = false
-                )
-            )
-        }
-
-        val firstError = firstAttempt.exceptionOrNull()
-        if (!shouldRetryWithoutTools(request, firstError)) {
-            return Result.failure(firstError ?: IOException("Unknown non-streaming error"))
-        }
-
-        Timber.tag("ClaudeApi").w("Retrying request without tool definitions for compatibility")
-        val toollessAttempt = sendMessageInternal(
-            baseUrl = baseUrl,
-            request = request.copy(stream = false, tools = null)
-        )
-
-        return if (toollessAttempt.isSuccess) {
-            Result.success(
-                CompatibilityResponse(
-                    response = toollessAttempt.getOrThrow(),
-                    usedToollessRequest = true
-                )
-            )
-        } else {
-            Result.failure(
-                toollessAttempt.exceptionOrNull()
-                    ?: IOException("Unknown toolless retry error")
-            )
         }
     }
 
@@ -296,7 +230,12 @@ class ClaudeApiService(
         response.content.forEachIndexed { index, block ->
             when (block) {
                 is ResponseContentBlockDto.Text -> {
+                    trySend(StreamEvent.ContentBlockStart(index, "text"))
                     trySend(StreamEvent.TextDelta(index, block.text))
+                    if (block.citations.isNotEmpty()) {
+                        trySend(StreamEvent.TextCitationsReady(index, block.citations))
+                    }
+                    trySend(StreamEvent.ContentBlockStop(index))
                 }
 
                 is ResponseContentBlockDto.ToolUse -> {
@@ -313,9 +252,60 @@ class ClaudeApiService(
                             index = index,
                             toolId = block.id,
                             toolName = block.name,
-                            inputJson = json.encodeToString(block.input)
+                            inputJson = json.encodeToString(block.input),
+                            isServerTool = false
                         )
                     )
+                    trySend(StreamEvent.ContentBlockStop(index))
+                }
+
+                is ResponseContentBlockDto.ServerToolUse -> {
+                    trySend(
+                        StreamEvent.ContentBlockStart(
+                            index = index,
+                            type = "server_tool_use",
+                            toolId = block.id,
+                            toolName = block.name
+                        )
+                    )
+                    trySend(
+                        StreamEvent.ToolInputReady(
+                            index = index,
+                            toolId = block.id,
+                            toolName = block.name,
+                            inputJson = json.encodeToString(block.input),
+                            isServerTool = true
+                        )
+                    )
+                    trySend(StreamEvent.ContentBlockStop(index))
+                }
+
+                is ResponseContentBlockDto.WebSearchToolResult -> {
+                    trySend(StreamEvent.ContentBlockStart(index, "web_search_tool_result"))
+                    trySend(
+                        StreamEvent.WebSearchResultReady(
+                            index = index,
+                            toolUseId = block.toolUseId,
+                            results = block.content,
+                            errorCode = block.errorCode
+                        )
+                    )
+                    trySend(StreamEvent.ContentBlockStop(index))
+                }
+
+                is ResponseContentBlockDto.WebFetchToolResult -> {
+                    trySend(StreamEvent.ContentBlockStart(index, "web_fetch_tool_result"))
+                    trySend(
+                        StreamEvent.WebFetchResultReady(
+                            index = index,
+                            toolUseId = block.toolUseId,
+                            url = block.url,
+                            content = block.content,
+                            retrievedAt = block.retrievedAt,
+                            errorCode = block.errorCode
+                        )
+                    )
+                    trySend(StreamEvent.ContentBlockStop(index))
                 }
             }
         }
@@ -340,12 +330,14 @@ class ClaudeApiService(
             val httpRequest = Request.Builder()
                 .url(resolveMessagesUrl(baseUrl))
                 .post(body)
+                .applyRequestHeaders(request)
                 .build()
 
             httpClient.newCall(httpRequest).execute().use { response ->
                 if (!response.isSuccessful) {
                     val errorBody = response.body?.string() ?: ""
-                    return Result.failure(IOException("HTTP ${response.code}: $errorBody"))
+                    val detail = errorBody.ifBlank { response.message.ifBlank { "Empty error body" } }
+                    return Result.failure(IOException("HTTP ${response.code}: $detail"))
                 }
 
                 val responseBody = response.body?.string()
@@ -357,5 +349,12 @@ class ClaudeApiService(
             Timber.e(e, "sendMessage failed")
             Result.failure(e)
         }
+    }
+
+    private fun Request.Builder.applyRequestHeaders(request: MessagesRequest): Request.Builder {
+        if (request.tools.orEmpty().any { it.type == "web_fetch_20250910" }) {
+            header(ApiConstants.HEADER_BETA, "web-fetch-2025-09-10")
+        }
+        return this
     }
 }
